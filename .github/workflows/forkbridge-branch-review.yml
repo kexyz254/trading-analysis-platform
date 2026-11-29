@@ -1,0 +1,73 @@
+name: ForkBridge Branch Review
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_branch:
+        description: Branch in this repository to compare with master
+        default: main
+        required: true
+        type: string
+      resolution_branch:
+        description: Optional branch ending in a resolution merge commit
+        required: false
+        type: string
+  push:
+    branches: [master]
+    paths:
+      - .github/forkbridge-policy.json
+      - .github/workflows/forkbridge-branch-review.yml
+permissions:
+  contents: read
+
+jobs:
+  review:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Resolve branch inputs and load the master policy
+        id: inputs
+        env:
+          UPSTREAM_BRANCH: ${{ inputs.upstream_branch || 'main' }}
+          RESOLUTION_BRANCH: ${{ inputs.resolution_branch }}
+        run: |
+          resolve_branch() {
+            local ref="refs/remotes/origin/$1"
+            git check-ref-format "refs/heads/$1" && git rev-parse --verify --end-of-options "$ref^{commit}"
+          }
+
+          upstream=$(resolve_branch "$UPSTREAM_BRANCH")
+          resolution=
+          if [[ -n "$RESOLUTION_BRANCH" ]]; then
+            resolution=$(resolve_branch "$RESOLUTION_BRANCH")
+          fi
+
+          git show HEAD:.github/forkbridge-policy.json > "$RUNNER_TEMP/forkbridge-policy.json"
+          {
+            printf 'upstream=%s\n' "$upstream"
+            printf 'resolution=%s\n' "$resolution"
+          } >> "$GITHUB_OUTPUT"
+      - name: Verify the candidate update
+        id: verify
+        uses: kexyz254/forkbridge@db37acaa568307f2f7769d09a1fa1b8e19e1be47 # v0.4.0
+        with:
+          fork: HEAD
+          upstream: ${{ steps.inputs.outputs.upstream }}
+          resolution: ${{ steps.inputs.outputs.resolution }}
+          contracts: ${{ runner.temp }}/forkbridge-policy.json
+      - name: Upload the JSON evidence
+        if: always() && steps.verify.outputs.report != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: forkbridge-report
+          path: ${{ steps.verify.outputs.report }}
+          if-no-files-found: error
+          retention-days: 14
