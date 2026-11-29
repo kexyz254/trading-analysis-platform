@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "contracts": [
+    {"id": "python-dependency-manifest", "kind": "exists", "path": "requirements.txt"},
+    {"id": "python-ci-installs-dependencies", "kind": "contains", "path": ".github/workflows/python-tests.yml", "value": "pip install -r requirements.txt"},
+    {"id": "deployment-image-definition", "kind": "exists", "path": "Dockerfile"},
+    {"id": "deployment-image-ci", "kind": "exists", "path": ".github/workflows/docker-build.yml"}
+  ]
+}
