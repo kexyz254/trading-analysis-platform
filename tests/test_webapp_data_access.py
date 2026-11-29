@@ -1,3 +1,6 @@
+from datetime import datetime, timedelta
+from functools import partial
+
 import pytest
 
 from webapp import data_access as da
@@ -172,7 +175,7 @@ def test_real_portfolio_metrics_excludes_pre_cutoff_spike_from_drawdown_and_shar
     assert metrics["first_snapshot_timestamp"] == "2026-07-09T22:36:00+00:00"  # first post-cutoff snapshot
 
 
-def test_readiness_report_elapsed_time_measured_from_post_cutoff_snapshot(tmp_path):
+def test_readiness_report_elapsed_time_measured_from_post_cutoff_snapshot(tmp_path, monkeypatch):
     db_path = str(tmp_path / "journal.db")
     journal = Journal(db_path=db_path)
     journal.record_equity_snapshot(capital=100000.0, total_equity=100916.0, timestamp="2020-01-01T00:00:00+00:00", is_live=False)
@@ -180,17 +183,14 @@ def test_readiness_report_elapsed_time_measured_from_post_cutoff_snapshot(tmp_pa
 
     from trading_assistant.config import ReadinessConfig
 
+    now = datetime.fromisoformat(da._EQUITY_ACCOUNTING_FIX_CUTOFF) + timedelta(days=2)
+    monkeypatch.setattr(da, "build_readiness_report", partial(da.build_readiness_report, now=now))
     report = da.readiness_report(db_path, ReadinessConfig(min_elapsed_days=0.0), False)
 
     elapsed_criterion = next(c for c in report["criteria"] if c["name"] == "Elapsed operating time")
-    # A 2020 pre-cutoff snapshot must not make this look like ~6 years
-    # (2000+ days) of uptime - it must be measured from the cutoff
-    # snapshot instead. Bounded well under that (not a tight "<1.0", which
-    # would flake as real wall-clock time moves further past the fixed
-    # cutoff every day this suite runs) rather than an exact elapsed value.
     assert "day(s)" in elapsed_criterion["detail"]
     days_str = elapsed_criterion["detail"].split(" day(s)")[0]
-    assert float(days_str) < 30.0
+    assert float(days_str) == 2.0
 
 
 def test_journal_snapshot_equity_excludes_pre_cutoff_snapshots(tmp_path):
